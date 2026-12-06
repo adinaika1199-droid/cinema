@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Upload, Leaf } from 'lucide-react'
+import './Health.css'
 
 export default function Health(){
   const [status,setStatus]=useState('')

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Droplets, Leaf, Bell, Sun, Trophy, Plus, X, Droplet } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import './CalendarPage.css'
 
 const GARDEN_KEY = 'green-world-garden'
 const TASKS_KEY = 'green-world-custom-tasks'
@@ -72,10 +73,11 @@ export default function CalendarPage() {
       const start = addDays(viewDate, -dow)
       return Array.from({ length: 7 }, (_, i) => addDays(start, i))
     }
-    const dow = monthStart.getDay() === 0 ? 6 : monthStart.getDay() - 1
-    const gridStart = addDays(monthStart, -dow)
+    const firstDay = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1)
+    const dow = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1
+    const gridStart = addDays(firstDay, -dow)
     return Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
-  }, [view, viewDate, monthStart.getTime()])
+  }, [view, viewDate])
 
   // Сугаруу тапшырмаларын датага бөлүү
   const wateringByDate = useMemo(() => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Bot, Settings, Send, X, Eye, EyeOff } from 'lucide-react'
 
 const SETTINGS_KEY = 'green-world-ai-settings'
@@ -26,8 +26,6 @@ export default function AiCareAssistant({ plants = [] }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => setDraft(settings), [settings])
-
   const saveSettings = (event) => {
     event.preventDefault()
     const safe = {
@@ -37,6 +35,7 @@ export default function AiCareAssistant({ plants = [] }) {
     }
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(safe))
     setSettings(safe)
+    setDraft(safe)
     setSettingsOpen(false)
     setError('')
   }
@@ -85,7 +84,7 @@ export default function AiCareAssistant({ plants = [] }) {
 
   return <section className="ai-assistant-card">
     <div className="ai-assistant-heading"><div><span className="kicker">Жеке агроном-кеңешчи</span><h2><Bot size={20}/> AI Агроном</h2></div>
-      <button type="button" className="ai-settings-button" onClick={() => setSettingsOpen(true)}><Settings size={16}/> Жөндөөлөр</button>
+      <button type="button" className="ai-settings-button" onClick={() => { setDraft(settings); setSettingsOpen(true) }}><Settings size={16}/> Жөндөөлөр</button>
     </div>
     {error && <div className="ai-assistant-error" role="alert">{error}</div>}
     <div className="ai-chat-list" aria-live="polite">

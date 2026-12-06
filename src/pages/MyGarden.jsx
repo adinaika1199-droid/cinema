@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   CalendarDays, Check, Droplets, Heart, History, Leaf, Plus, Ruler,
-  Search, Sun, Trash2, X, NotebookPen, Camera, ImagePlus,
+  Search, Sun, Trash2, X, NotebookPen, ImagePlus,
 } from 'lucide-react'
 import { auth, db, isFirebaseConfigured } from '../services/firebase'
 import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from 'firebase/firestore'
@@ -24,7 +24,7 @@ export default function MyGarden() {
   }[lang]
 
   const [items,setItems] = useState(loadLocal)
-  const [loading,setLoading] = useState(false)
+  const [loading,setLoading] = useState(() => Boolean(isFirebaseConfigured && auth?.currentUser))
   const [searchQuery,setSearchQuery] = useState('')
   const [filter,setFilter] = useState('all')
   const [modal,setModal] = useState(false)
@@ -35,18 +35,19 @@ export default function MyGarden() {
   const [healthNote,setHealthNote] = useState('')
   const fileRef = useRef(null)
 
+  const persist = (next) => { setItems(next); savePersistent(KEY, next) }
+
   useEffect(() => {
     if (isFirebaseConfigured && auth?.currentUser) {
-      setLoading(true)
       const q = query(collection(db,'gardens'),where('uid','==',auth.currentUser.uid))
       getDocs(q)
         .then((snap)=>{
           const remote=snap.docs.map((d)=>({id:d.id,...d.data()}))
-          if(remote.length>0) persist(remote)
+          if(remote.length>0) { setItems(remote); savePersistent(KEY, remote) }
           else setItems(loadLocal())
         })
         .catch(()=>setItems(loadLocal())).finally(()=>setLoading(false))
-    } else setItems(loadLocal())
+    }
   }, [])
 
   useEffect(() => {
@@ -54,8 +55,6 @@ export default function MyGarden() {
       if (Array.isArray(next)) setItems(next)
     })
   }, [])
-
-  const persist = (next) => { setItems(next); savePersistent(KEY, next) }
 
   const openAdd = () => { setEditing(null); setForm({...EMPTY_FORM,date:today()}); setModal(true) }
   const openEdit = (item) => { setEditing(item); setForm({name:item.name||'',category:item.category||'Бөлмө гүлү',date:item.date||today(),frequency:item.wateringFrequency||7,height:item.initialHeight||'',stage:item.growthStage||'Көчөт',image:item.image||'',favorite:Boolean(item.favorite)}); setModal(true) }
@@ -80,11 +79,11 @@ export default function MyGarden() {
     }
     if (editing) {
       const next=items.map((item)=>item.id===editing.id?{...item,...draft}:item); persist(next); setSelected(next.find((item)=>item.id===editing.id)||null)
-      if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',editing.id),draft) } catch {} }
+      if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',editing.id),draft) } catch { /* offline: local copy is already saved */ } }
     } else {
       const local={id:crypto.randomUUID(),...draft}
       persist([local,...items])
-      if (isFirebaseConfigured && auth?.currentUser) { try { const ref=await addDoc(collection(db,'gardens'),{...draft,uid:auth.currentUser.uid}); persist([{...local,id:ref.id},...items]) } catch {} }
+      if (isFirebaseConfigured && auth?.currentUser) { try { const ref=await addDoc(collection(db,'gardens'),{...draft,uid:auth.currentUser.uid}); persist([{...local,id:ref.id},...items]) } catch { /* offline: local copy is already saved */ } }
     }
     setModal(false); setEditing(null); setForm(EMPTY_FORM)
   }
@@ -92,12 +91,12 @@ export default function MyGarden() {
   const deletePlant = async (item) => {
     if (!window.confirm(lang==='ru'?'Удалить растение?':lang==='en'?'Delete this plant?':'Өсүмдүктү өчүрөсүзбү?')) return
     const next=items.filter((p)=>p.id!==item.id); persist(next); setSelected(null)
-    if (isFirebaseConfigured && item.id) { try { await deleteDoc(doc(db,'gardens',item.id)) } catch {} }
+    if (isFirebaseConfigured && item.id) { try { await deleteDoc(doc(db,'gardens',item.id)) } catch { /* offline: local copy is already saved */ } }
   }
 
   const toggleFavorite = async (item) => {
     const next=items.map((p)=>p.id===item.id?{...p,favorite:!p.favorite}:p); persist(next)
-    if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',item.id),{favorite:!item.favorite}) } catch {} }
+    if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',item.id),{favorite:!item.favorite}) } catch { /* offline: local copy is already saved */ } }
   }
 
   const waterPlant = async (item) => {
@@ -105,7 +104,7 @@ export default function MyGarden() {
     const entry={id:crypto.randomUUID(),type:'water',title:copy.watered,date:iso,note:''}
     const next=items.map((p)=>p.id===item.id?{...p,wateredAt:iso,lastWatered:date,history:[...(p.history||[]),entry]}:p); persist(next)
     setSelected(next.find((p)=>p.id===item.id)||null)
-    if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',item.id),{wateredAt:iso,lastWatered:date,history:[...((item.history)||[]),entry]}) } catch {} }
+    if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',item.id),{wateredAt:iso,lastWatered:date,history:[...((item.history)||[]),entry]}) } catch { /* offline: local copy is already saved */ } }
   }
 
   const addGrowth = (event) => {

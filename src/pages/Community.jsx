@@ -115,12 +115,6 @@ export default function Community() {
     } finally { setAiLoading((c) => ({ ...c, [post.id]: false })) }
   }
 
-  const draftCategoryLabel = (value) => {
-    if (value === 'Ийгилик/Түшүм' || value === 'Успех/Урожай' || value === 'Success/Harvest') return t('community.successHarvest')
-    if (value === 'Бөлмө гүлдөрү' || value === 'Комнатные цветы' || value === 'Indoor flowers') return t('community.indoorFlowers')
-    return t('community.questionTip')
-  }
-
   const getPostDisplay = (post) => {
     const lang = i18n.resolvedLanguage || 'ky'
     if (post.id === 'sample-1') {

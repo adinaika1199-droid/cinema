@@ -58,11 +58,11 @@ export default function PlantCatalog() {
   const [category, setCategory] = useState('all')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [sortAsc, setSortAsc] = useState(true)
-  const [firestorePlants, setFirestorePlants] = useState(null) // null = жүктөлүүдө
+  const [firestorePlants, setFirestorePlants] = useState(() => (db ? null : [])) // null = жүктөлүүдө
 
   // Firestore'дон реалдуу убакытта окуу
   useEffect(() => {
-    if (!db) { setFirestorePlants([]); return }
+    if (!db) return undefined
     const unsub = onSnapshot(
       collection(db, 'plants'),
       (snapshot) => {
@@ -96,8 +96,8 @@ export default function PlantCatalog() {
 
   const addToGarden = (plant) => {
     const key = 'green-world-garden'
-    let items = []
-    try { items = JSON.parse(localStorage.getItem(key) || '[]') } catch {}
+    let items
+    try { items = JSON.parse(localStorage.getItem(key) || '[]') } catch { items = [] }
     const item = { id:crypto.randomUUID(), name:localizedPlantText(plant.name,language), category:localizedPlantText(plant.category,language), date:new Date().toISOString().slice(0,10), wateringFrequency:7, lastWatered:new Date().toISOString().slice(0,10), initialHeight:0, growthStage:'Көчөт', history:[], growth:[{id:crypto.randomUUID(),type:'growth',title:'Баштапкы өсүш',date:new Date().toISOString(),height:0,leaves:0,stage:'Көчөт'}], note:'', image:plant.image, icon:plant.image, wateredAt:new Date().toISOString(), createdAt:new Date().toISOString() }
     localStorage.setItem(key, JSON.stringify([...items,item]))
     navigate('/my-garden')

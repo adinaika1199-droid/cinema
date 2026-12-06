@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Heart, ImagePlus, Menu, MessageCircle, Search, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { loadPersistent, savePersistent, onPersistentChange } from '../utils/persistence'
+import './Gallery.css'
 
 const GALLERY_KEY = 'green-world-gallery'
 const STARTER_IMAGES = [

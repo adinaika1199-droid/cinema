@@ -90,7 +90,6 @@ export default function LegacyPlants() {
   const [category, setCategory]         = useState('All')
   const [aiPlants, setAiPlants]         = useState([])
   const [aiStatus, setAiStatus]         = useState('idle') // idle | loading | done | error
-  const [aiError, setAiError]           = useState('')
   const abortRef                        = useRef(null)
   const inputRef                        = useRef(null)
   const { favorites, toggleFavorite }   = useApp()
@@ -120,7 +119,12 @@ export default function LegacyPlants() {
 
   // ── Debounce raw query → debouncedQuery ──
   useEffect(() => {
-    const id = setTimeout(() => setDebounced(rawQuery), 300)
+    const id = setTimeout(() => {
+      // Reset AI state whenever the query changes
+      setDebounced(rawQuery)
+      setAiStatus('idle')
+      setAiPlants([])
+    }, 300)
     return () => clearTimeout(id)
   }, [rawQuery])
 
@@ -132,7 +136,6 @@ export default function LegacyPlants() {
 
     setAiStatus('loading')
     setAiPlants([])
-    setAiError('')
 
     try {
       const res = await fetch('/api/plant/search', {
@@ -147,17 +150,11 @@ export default function LegacyPlants() {
       setAiStatus('done')
     } catch (err) {
       if (err.name === 'AbortError') return
-      setAiError(err.message || '')
       setAiStatus('error')
     }
   }, [language])
 
   useEffect(() => {
-    // Reset AI state whenever the query changes
-    setAiStatus('idle')
-    setAiPlants([])
-    setAiError('')
-
     if (!debouncedQuery.trim()) return
 
     // Wait until the local search result is computed, then decide
@@ -180,7 +177,6 @@ export default function LegacyPlants() {
     setDebounced('')
     setAiPlants([])
     setAiStatus('idle')
-    setAiError('')
     inputRef.current?.focus()
   }
 

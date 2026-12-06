@@ -25,8 +25,8 @@ export default function PlantDetail() {
 
   const addToGarden = () => {
     const key = 'green-world-garden'
-    let items = []
-    try { items = JSON.parse(localStorage.getItem(key) || '[]') } catch {}
+    let items
+    try { items = JSON.parse(localStorage.getItem(key) || '[]') } catch { items = [] }
     const now = new Date()
     const iso = now.toISOString()
     const date = iso.slice(0,10)

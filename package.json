@@ -9,7 +9,11 @@
     "dev:api": "node server/index.js",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server/index.js"
+  },
+  "engines": {
+    "node": ">=20.12"
   },
   "dependencies": {
     "firebase": "^13.4.0",

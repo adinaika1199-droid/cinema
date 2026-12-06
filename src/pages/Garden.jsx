@@ -16,7 +16,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Trash2, Droplets, Leaf, CalendarDays, Clock, ImagePlus, X, History, Ruler, Sprout, NotebookPen } from 'lucide-react'
+import { Plus, Trash2, Droplets, Leaf, CalendarDays, Clock, ImagePlus, X, History, ScanLine, Ruler, Sprout, NotebookPen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { auth, db, isFirebaseConfigured } from '../services/firebase'
 import {
@@ -45,58 +45,11 @@ const PLANT_PHOTOS = [
 // ─── Date helpers ─────────────────────────────────────────────────────────────
 // Колдонуучу: "26.11.2026"  →  сактоо: "2026-11-26"  →  көрсөтүү: "26.11.2026"
 
-/** "26.11.2026" же "2026-11-26" → "2026-11-26" | "" (жараксыз болсо) */
-function parseDate(raw) {
-  if (!raw) return ''
-  const str = raw.trim()
-  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-    // ISO формат — браузер type="date" жиберет
-    return isValidDate(str.split('-')[0], str.split('-')[1], str.split('-')[2]) ? str : ''
-  }
-  const m = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/)
-  if (!m) return ''
-  const [, d, mo, y] = m
-  return isValidDate(y, mo, d)
-    ? `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`
-    : ''
-}
-
-/** Датанын реалдуу бар-жогун текшерет (мисалы: 31.02 жараксыз) */
-function isValidDate(y, mo, d) {
-  const dt = new Date(`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`)
-  return !isNaN(dt.getTime())
-    && dt.getFullYear() === Number(y)
-    && dt.getMonth() + 1 === Number(mo)
-    && dt.getDate() === Number(d)
-}
-
 /** "2026-11-26" → "26.11.2026" (карточкада көрсөтүү үчүн) */
 function formatDisplay(iso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '—'
   const [y, mo, d] = iso.split('-')
   return `${d}.${mo}.${y}`
-}
-
-/**
- * Колдонуучу тергенде авто-чекит коёт:
- *   "2"       → "2"
- *   "26"      → "26"
- *   "261"     → "26.1"    ← 2-чи цифра кийин чекит
- *   "26.11"   → "26.11"
- *   "26.112"  → "26.11.2" ← 4-чү цифра кийин чекит
- *   "26.11.2026" → "26.11.2026"  (10 символ)
- */
-function autoFormatDate(prev, next) {
-  // Өчүрүп жатса (prev > next) — маска колдонбо
-  if (next.length < prev.length) return next
-  // Цифра гана калтыр
-  const digits = next.replace(/\D/g, '').slice(0, 8)
-  let out = ''
-  for (let i = 0; i < digits.length; i++) {
-    if (i === 2 || i === 4) out += '.'
-    out += digits[i]
-  }
-  return out
 }
 
 // ─── localStorage helpers ─────────────────────────────────────────────────────
@@ -106,16 +59,6 @@ function localLoad() {
 }
 function localSave(list) {
   localStorage.setItem(LOCAL_KEY, JSON.stringify(list))
-}
-
-// ─── Watering status helper ───────────────────────────────────────────────────
-function wateringStatus(wateredAt, t) {
-  if (!wateredAt) return { label: t('garden.waterNeeded'), urgent: true }
-  const days = Math.floor((Date.now() - new Date(wateredAt)) / 86_400_000)
-  if (days === 0) return { label: t('garden.wateredToday'), urgent: false }
-  if (days === 1) return { label: t('garden.wateredYesterday'), urgent: false }
-  if (days >= 3)  return { label: t('garden.waterNeeded'),  urgent: true  }
-  return { label: `${days} ${t('garden.daysAgo')}`, urgent: false }
 }
 
 // ─── Empty state ──────────────────────────────────────────────────────────────
@@ -130,7 +73,8 @@ function EmptyGarden({ t }) {
 }
 
 // ─── Single plant card ────────────────────────────────────────────────────────
-function PlantCard({ item, onWater, onDelete, onOpen, t }) {
+function PlantCard({ item, onWater, onDelete, onOpen }) {
+  const icon = item.icon || '🌱'
   const last = item.lastWatered || item.wateredAt
   const lastDate = last ? new Date(String(last).slice(0, 10) + 'T12:00:00') : null
   const frequency = Math.max(1, Number(item.wateringFrequency) || 7)
@@ -160,20 +104,18 @@ function PlantCard({ item, onWater, onDelete, onOpen, t }) {
 // ─── Main component ───────────────────────────────────────────────────────────
 export default function Garden() {
   const { t, i18n } = useTranslation()
+  const lang = i18n.resolvedLanguage || i18n.language
   const navigate = useNavigate()
 
-  const [items,    setItems]    = useState([])
+  const isRemote = Boolean(isFirebaseConfigured && auth?.currentUser)
+  const [items,    setItems]    = useState(() => (isRemote ? [] : localLoad()))
   const [name,     setName]     = useState('')
-  const [dateRaw,  setDateRaw]  = useState('')   // plant added date
-  const [dateErr,  setDateErr]  = useState('')
   const [frequency,setFrequency]=useState('7')
-  const [lastWateredRaw,setLastWateredRaw] = useState('')
-  const [lastWateredErr,setLastWateredErr] = useState('')
   const [note,     setNote]     = useState('')
   const [image,    setImage]    = useState(null)
   const [icon,     setIcon]     = useState(PLANT_PHOTOS[0]?.src)
   const [notice,   setNotice]   = useState('')
-  const [loading,  setLoading]  = useState(false)
+  const [loading,  setLoading]  = useState(isRemote)
   const [category,setCategory]=useState('Бөлмө гүлү')
   const [initialHeight,setInitialHeight]=useState('')
   const [growthStage,setGrowthStage]=useState('Үрөн')
@@ -188,13 +130,10 @@ export default function Garden() {
   // ── Load on mount ───────────────────────────────────────────────────────────
   useEffect(() => {
     if (isFirebaseConfigured && auth?.currentUser) {
-      setLoading(true)
       getDocs(query(collection(db, 'gardens'), where('uid', '==', auth.currentUser.uid)))
         .then((snap) => setItems(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
         .catch(() => setItems(localLoad()))
         .finally(() => setLoading(false))
-    } else {
-      setItems(localLoad())
     }
   }, [])
 
@@ -225,20 +164,8 @@ export default function Garden() {
     const trimmed = name.trim()
     if (!trimmed) return
 
-    // Датаны parse кылуу — "26.11.2026" же "2026-11-26" экөөнү тең кабыл алат
     const date = new Date().toISOString().slice(0, 10)
     const lastWatered = date
-    if (!date) {
-      const msg = lang === 'ru'
-        ? 'Дата форматы туура эмес. Мисалы: 26.11.2026'
-        : lang === 'en'
-        ? 'Invalid date format. Example: 26.11.2026'
-        : 'Дата форматы туура эмес. Мисалы: 26.11.2026'
-      setDateErr(msg)
-      return
-    }
-    setDateErr('')
-
     const now = new Date().toISOString()
     const draft = {
       name: trimmed,
@@ -279,8 +206,8 @@ export default function Garden() {
     }
 
     // Reset form
-    setName(''); setDateRaw(''); setDateErr(''); setNote(''); setImage(null)
-    setFrequency('7'); setLastWateredRaw(''); setLastWateredErr('')
+    setName(''); setNote(''); setImage(null)
+    setFrequency('7')
     setCategory('Бөлмө гүлү'); setInitialHeight(''); setGrowthStage('Үрөн')
   }
 
@@ -520,7 +447,6 @@ export default function Garden() {
                   onWater={waterPlant}
                   onDelete={deletePlant}
                   onOpen={setSelectedPlant}
-                  t={t}
                 />
               ))}
             </div>

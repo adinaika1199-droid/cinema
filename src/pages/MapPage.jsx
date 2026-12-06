@@ -1,5 +1,6 @@
 import { MapPin, Leaf } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import './MapPage.css'
 
 export default function MapPage() {
   const { t } = useTranslation()

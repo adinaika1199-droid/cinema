@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Camera, Check, CircleAlert, Leaf, MessageCircle,
+  Camera, Check, CircleAlert, Leaf, LoaderCircle, MessageCircle,
   RefreshCw, Save, Send, Sparkles, Volume2, VolumeX, X, ImagePlus,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { scanTranslations } from '../data/scanTranslations'
+import './Scan.css'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const MAX_FILE_SIZE      = 10 * 1024 * 1024
@@ -29,14 +30,11 @@ function loadSaved() {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-/** Analyzing indicator shown while the request is in-flight */
+/** Analyzing spinner shown while the request is in-flight */
 function LoadingState({ text }) {
   return (
     <div className="scan-empty-result scan-waiting" role="status" aria-live="polite">
-      <div className="scan-leaf-loader" aria-hidden="true">
-        <span className="scan-leaf-loader-glow" />
-        <Leaf className="scan-leaf-loader-icon" size={46} strokeWidth={1.8} />
-      </div>
+      <LoaderCircle className="scan-spinner" size={42} aria-hidden="true" />
       <h2>{text.analyzing}</h2>
       <p>{text.analyzingHint}</p>
       <div className="scan-progress" aria-hidden="true">
@@ -290,7 +288,7 @@ function ChatSection({ visibleChat, asking, question, onQuestionChange, onSubmit
           aria-label={text.ask}
           disabled={asking || !question.trim()}
         >
-          {asking ? <span className="scan-button-leaf" aria-hidden="true"><Leaf size={18} /></span> : <Send size={18} />}
+          {asking ? <LoaderCircle className="scan-spinner" size={19} /> : <Send size={18} />}
           <span>{text.ask}</span>
         </button>
       </form>
@@ -299,6 +297,8 @@ function ChatSection({ visibleChat, asking, question, onQuestionChange, onSubmit
 }
 
 // ─── Main page component ──────────────────────────────────────────────────────
+const cameraFileName = () => `camera-${Date.now()}.jpg`
+
 export default function Scan() {
   const galleryRef = useRef(null)
   const videoRef   = useRef(null)
@@ -376,7 +376,7 @@ export default function Scan() {
     console.log('Size       :', Math.round(dataUrl.length / 1024), 'KB')
     console.groupEnd()
 
-    const capturedImage = { name: `camera-${Date.now()}.jpg`, dataUrl }
+    const capturedImage = { name: cameraFileName(), dataUrl }
     setImage(capturedImage)
     setResult(null); setSaved(false); setChat([]); setError('')
     closeCamera()
@@ -469,18 +469,13 @@ export default function Scan() {
       if (!res.ok) {
         console.warn('[GreenWorld] ❌ Error payload:', payload)
         setError(
-          payload.code === 'AI_AUTH'           ? 'invalidKey'     :
-          payload.code === 'AI_BAD_KEY_FORMAT' ? 'invalidKey'     :
-          payload.code === 'AI_RATE_LIMIT'     ? 'rateLimited'    :
-          payload.code === 'AI_OVERLOADED'     ? 'errorGeneric'   :  // detail shown below
-          payload.code === 'AI_SAFETY'         ? 'badFormat'      :
-          res.status === 413                   ? 'tooLarge'       :
-          res.status === 400                   ? 'badFormat'      :
-          res.status === 503 || payload.code === 'AI_NOT_CONFIGURED'
-                                               ? 'notConfigured'  : 'errorGeneric'
+          payload.code === 'AI_AUTH'       ? 'invalidKey'    :
+          payload.code === 'AI_RATE_LIMIT' ? 'rateLimited'   :
+          res.status === 413               ? 'tooLarge'      :
+          res.status === 400               ? 'badFormat'     :
+          res.status === 503               || payload.code === 'AI_NOT_CONFIGURED'
+                                           ? 'notConfigured' : 'errorGeneric'
         )
-        // For overload errors the server already sends a clear Kyrgyz message — show it as detail
-        setErrorDetail(payload.error || payload.message || '')
         return
       }
 
@@ -599,26 +594,22 @@ export default function Scan() {
 
         <section className="recognition-workspace" aria-label={text.title}>
 
+          {/* ════════════════════════════════════
+              LEFT COLUMN — Upload / Camera
+          ════════════════════════════════════ */}
           <div className="scan-upload-card">
-            <div className="scan-upload-heading">
-              <span className="scan-upload-heading-icon"><Leaf size={20} /></span>
-              <div>
-                <h2>{text.upload}</h2>
-                <p>{text.formats}</p>
-              </div>
-            </div>
 
+            {/* Drop zone */}
             <div
-              className={`scan-photo-frame${image ? ' has-image' : ''}`}
+              className="scan-photo-frame"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => { e.preventDefault(); acceptFile(e.dataTransfer.files?.[0]) }}
-              onClick={() => !image && galleryRef.current?.click()}
             >
               {image
                 ? <img className="scan-preview" src={image.dataUrl} alt={text.selected} />
                 : (
                   <div className="scan-empty">
-                    <span className="scan-empty-icon"><ImagePlus size={30} /></span>
+                    <span className="scan-empty-icon"><Leaf size={32} /></span>
                     <h2>{text.drop}</h2>
                     <p>{text.formats}</p>
                   </div>
@@ -633,6 +624,7 @@ export default function Scan() {
               />
             </div>
 
+            {/* Upload + Camera buttons */}
             <div className="scan-upload-actions">
               <button type="button" className="button primary" onClick={() => galleryRef.current?.click()}>
                 <ImagePlus size={18} /> {text.upload}
@@ -642,15 +634,15 @@ export default function Scan() {
               </button>
             </div>
 
+            <p className="scan-file-note">{image ? image.name : text.formats}</p>
+
             {image && (
-              <div className="scan-file-row">
-                <span>{image.name}</span>
-                <button type="button" className="scan-remove-image" onClick={clearImage}>
-                  <X size={16} /> {text.removeImage}
-                </button>
-              </div>
+              <button type="button" className="scan-remove-image" onClick={clearImage}>
+                <X size={16} /> {text.removeImage}
+              </button>
             )}
 
+            {/* ── Main action button ── */}
             <button
               type="button"
               className="button primary scan-identify"
@@ -658,7 +650,7 @@ export default function Scan() {
               disabled={analyzing || !image}
             >
               {analyzing
-                ? <><span className="scan-button-leaf" aria-hidden="true"><Leaf size={18} /></span> {text.analyzing}</>
+                ? <><LoaderCircle className="scan-spinner" size={19} /> {text.analyzing}</>
                 : <><Sparkles size={18} /> {text.identify}</>
               }
             </button>
@@ -671,6 +663,9 @@ export default function Scan() {
             )}
           </div>
 
+          {/* ════════════════════════════════════
+              RIGHT COLUMN — Results
+          ════════════════════════════════════ */}
           <div className="scan-output-column">
 
             {/* Error banner — always on top if present */}
