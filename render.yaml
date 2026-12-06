@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: greengram
+    runtime: node
+    region: frankfurt
+    plan: free
+
+    # Build: install deps + compile Vite frontend
+    buildCommand: npm install && npm run build
+
+    # Start: run the Node API server (serves /api/* routes)
+    # "npm run start" resolves to "node server/index.js" in package.json
+    startCommand: npm run start
+
+    # Health-check endpoint (already implemented in server/index.js)
+    healthCheckPath: /api/health
+
+    # Environment variables — set the actual values in Render Dashboard > Environment
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_PORT
+        value: 10000          # Render assigns $PORT; keep 10000 as default
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-1.5-flash
+      # Set these in Render Dashboard (not here — never commit secrets):
+      # GEMINI_API_KEY
+      # OPENAI_API_KEY      (optional fallback)
+      # PLANTNET_API_KEY    (optional)
+      # VITE_FIREBASE_*     (optional — only needed for auth/garden)
