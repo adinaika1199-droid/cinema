@@ -43,9 +43,10 @@ export default function MyGarden() {
       const q = query(collection(db,'gardens'),where('uid','==',auth.currentUser.uid))
       getDocs(q)
         .then((snap)=>{
-          const remote=snap.docs.map((d)=>({id:d.id,...d.data()}))
-          if(remote.length>0) { setItems(remote); savePersistent(KEY, remote) }
-          else setItems(loadLocal())
+          const remote=snap.docs.map((d)=>({...d.data(),plantId:d.data().plantId||d.data().catalogPlantId||d.data().id||d.id,id:d.id,localOnly:false}))
+          const local=loadLocal()
+          const merged=[...remote,...local.filter((item)=>!remote.some((saved)=>(saved.plantId||saved.id)===(item.plantId||item.id)))]
+          setItems(merged); savePersistent(KEY, merged)
         })
         .catch(()=>setItems(loadLocal())).finally(()=>setLoading(false))
     }
@@ -80,11 +81,11 @@ export default function MyGarden() {
     }
     if (editing) {
       const next=items.map((item)=>item.id===editing.id?{...item,...draft}:item); persist(next); setSelected(next.find((item)=>item.id===editing.id)||null)
-      if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',editing.id),draft) } catch { /* offline: local copy is already saved */ } }
+      if (isFirebaseConfigured && auth?.currentUser && !editing.localOnly) { try { await updateDoc(doc(db,'gardens',editing.id),draft) } catch { /* offline: local copy is already saved */ } }
     } else {
-      const local={id:crypto.randomUUID(),...draft}
+      const local={id:`local-${crypto.randomUUID()}`,...draft,localOnly:true}
       persist([local,...items])
-      if (isFirebaseConfigured && auth?.currentUser) { try { const ref=await addDoc(collection(db,'gardens'),{...draft,uid:auth.currentUser.uid}); persist([{...local,id:ref.id},...items]) } catch { /* offline: local copy is already saved */ } }
+      if (isFirebaseConfigured && auth?.currentUser) { try { const ref=await addDoc(collection(db,'gardens'),{...draft,uid:auth.currentUser.uid}); persist([{...draft,id:ref.id,localOnly:false},...items.filter((item)=>item.id!==local.id)]) } catch { /* offline: local copy is already saved */ } }
     }
     setModal(false); setEditing(null); setForm(EMPTY_FORM)
   }
@@ -92,12 +93,12 @@ export default function MyGarden() {
   const deletePlant = async (item) => {
     if (!window.confirm(lang==='ru'?'Удалить растение?':lang==='en'?'Delete this plant?':'Өсүмдүктү өчүрөсүзбү?')) return
     const next=items.filter((p)=>p.id!==item.id); persist(next); setSelected(null)
-    if (isFirebaseConfigured && auth?.currentUser && item.id) { try { await deleteDoc(doc(db,'gardens',item.id)) } catch { /* offline: local copy is already saved */ } }
+    if (isFirebaseConfigured && auth?.currentUser && item.id && !item.localOnly && !item.id.startsWith('local-')) { try { await deleteDoc(doc(db,'gardens',item.id)) } catch { /* offline: local copy is already saved */ } }
   }
 
   const toggleFavorite = async (item) => {
     const next=items.map((p)=>p.id===item.id?{...p,favorite:!p.favorite}:p); persist(next)
-    if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',item.id),{favorite:!item.favorite}) } catch { /* offline: local copy is already saved */ } }
+    if (isFirebaseConfigured && auth?.currentUser && !item.localOnly) { try { await updateDoc(doc(db,'gardens',item.id),{favorite:!item.favorite}) } catch { /* offline: local copy is already saved */ } }
   }
 
   const waterPlant = async (item) => {
@@ -105,7 +106,7 @@ export default function MyGarden() {
     const entry={id:crypto.randomUUID(),type:'water',title:copy.watered,date:iso,note:''}
     const next=items.map((p)=>p.id===item.id?{...p,wateredAt:iso,lastWatered:date,history:[...(p.history||[]),entry]}:p); persist(next)
     setSelected(next.find((p)=>p.id===item.id)||null)
-    if (isFirebaseConfigured && auth?.currentUser) { try { await updateDoc(doc(db,'gardens',item.id),{wateredAt:iso,lastWatered:date,history:[...((item.history)||[]),entry]}) } catch { /* offline: local copy is already saved */ } }
+    if (isFirebaseConfigured && auth?.currentUser && !item.localOnly) { try { await updateDoc(doc(db,'gardens',item.id),{wateredAt:iso,lastWatered:date,history:[...((item.history)||[]),entry]}) } catch { /* offline: local copy is already saved */ } }
   }
 
   const addGrowth = (event) => {

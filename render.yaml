@@ -20,7 +20,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: API_PORT
-        value: 10000          # Render assigns $PORT; keep 10000 as default
+        value: 10000 # Render assigns $PORT; keep 10000 as default
       - key: AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL

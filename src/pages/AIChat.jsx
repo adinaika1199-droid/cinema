@@ -14,6 +14,8 @@ const COPY = {
     welcomeTitle: 'О чём поговорим?', welcome: 'Спросите о любом растении — от первых ростков до сложных случаев ухода.',
     placeholder: 'Напишите вопрос о растении…', send: 'Отправить', typing: 'AI печатает…', new: 'Новый диалог', clear: 'Очистить историю', home: 'На главную',
     error: 'Не удалось получить ответ. Проверьте подключение и попробуйте ещё раз.',
+    providerError: 'AI-сервис временно не ответил. Попробуйте ещё раз чуть позже.',
+    timeout: 'AI-сервер не ответил вовремя. Запрос остановлен; попробуйте ещё раз.',
     configured: 'AI сейчас недоступен: серверный API-ключ не настроен.',
     suggestions: ['Почему желтеют листья?', 'Как понять, что пора поливать?', 'Какое освещение подойдёт монстере?'],
     langSwitchNotice: 'Язык изменён. Новые ответы придут на русском. Начните новый диалог, чтобы перевести всё.',
@@ -25,6 +27,8 @@ const COPY = {
     welcomeTitle: 'Эмне жөнүндө сүйлөшөбүз?', welcome: 'Каалаган өсүмдүк жөнүндө сураңыз — жаңы көчөттөн тартып кам көрүүнүн татаал учурларына чейин.',
     placeholder: 'Өсүмдүк тууралуу суроо жазыңыз…', send: 'Жөнөтүү', typing: 'AI жооп жазууда…', new: 'Жаңы маек', clear: 'Тарыхты тазалоо', home: 'Башкы бетке',
     error: 'Жооп алуу мүмкүн болгон жок. Байланышты текшерип, кайра аракет кылыңыз.',
+    providerError: 'AI кызматы убактылуу жооп берген жок. Бир аздан кийин кайра аракет кылыңыз.',
+    timeout: 'AI сервер өз убагында жооп берген жок. Суроо токтотулду; кайра аракет кылыңыз.',
     configured: 'AI азыр жеткиликсиз: сервердин API ачкычы жөндөлгөн эмес.',
     suggestions: ['Жалбырактар эмнеге саргаят?', 'Качан сугаруу керек экенин кантип билем?', 'Монстерага кандай жарык керек?'],
     langSwitchNotice: 'Тил өзгөртүлдү. Жаңы жооптор кыргызча келет. Баарын которуу үчүн жаңы маек баштаңыз.',
@@ -36,6 +40,8 @@ const COPY = {
     welcomeTitle: 'What can I help with?', welcome: 'Ask about any plant, from new seedlings to tricky care questions.',
     placeholder: 'Ask a question about your plant…', send: 'Send', typing: 'AI is typing…', new: 'New conversation', clear: 'Clear history', home: 'Back home',
     error: "I couldn't get a response. Check your connection and try again.",
+    providerError: 'The AI service did not respond. Please try again shortly.',
+    timeout: 'The AI server did not respond in time. The request was stopped; please try again.',
     configured: 'AI is unavailable because a server API key is not configured.',
     suggestions: ['Why are my leaves turning yellow?', 'How do I know when to water?', 'What light does a monstera need?'],
     langSwitchNotice: 'Language changed. New replies will be in English. Start a new conversation to translate everything.',
@@ -142,6 +148,7 @@ export default function AIChat() {
   const inputRef = useRef(null)
   const handledHandoffRef = useRef('')
   const langRef = useRef(lang)
+  const requestControllerRef = useRef(null)
   useEffect(() => { langRef.current = lang }, [lang])
 
   // Detect language switch while conversation is active
@@ -170,6 +177,9 @@ export default function AIChat() {
   }, [])
 
   const startNew = () => {
+    requestControllerRef.current?.abort()
+    requestControllerRef.current = null
+    setLoading(false)
     setMessages([])
     setActivePlant(null)
     setError('')
@@ -178,10 +188,15 @@ export default function AIChat() {
     inputRef.current?.focus()
   }
 
+  useEffect(() => () => {
+    requestControllerRef.current?.abort()
+    requestControllerRef.current = null
+  }, [])
+
   const ask = useCallback(async (event, suggestedQuestion, plantOverride) => {
     event?.preventDefault()
     const prompt = (suggestedQuestion || question).trim()
-    if (!prompt || loading) return
+    if (!prompt || requestControllerRef.current) return
     const currentLang = langRef.current
     const nextMessages = [...messages, { role: 'user', text: prompt, lang: currentLang }]
     setMessages(nextMessages)
@@ -189,9 +204,12 @@ export default function AIChat() {
     setError('')
     setLangChanged(false)
     setLoading(true)
+    const controller = new AbortController()
+    requestControllerRef.current = controller
     try {
       const data = await requestAiJson('/api/plant/ask', {
         method: 'POST', headers: { 'content-type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           question: prompt,
           language: currentLang,
@@ -199,22 +217,33 @@ export default function AIChat() {
           history: nextMessages.slice(-20),
         }),
       })
-      if (typeof data.answer !== 'string' || !data.answer.trim()) throw new Error(copy.error)
+      if (typeof data.answer !== 'string' || !data.answer.trim()) {
+        const responseError = new Error(copy.error)
+        responseError.code = 'AI_PROVIDER'
+        throw responseError
+      }
+      if (requestControllerRef.current !== controller) return
       setMessages((current) => [...current, { role: 'assistant', text: data.answer.trim(), lang: currentLang }])
     } catch (caught) {
+      if (controller.signal.aborted || requestControllerRef.current !== controller) return
       const kind = getAiErrorKind(caught)
       setError(
         kind === 'AI_NOT_CONFIGURED' ? copy.configured
         : kind === 'AI_AUTH'         ? copy.invalidKey
         : kind === 'AI_RATE_LIMIT'   ? copy.rateLimited
-        : kind === 'API_UNAVAILABLE' || kind === 'API_TIMEOUT' ? copy.serverUnavailable
+        : kind === 'API_TIMEOUT' ? copy.timeout
+        : kind === 'API_UNAVAILABLE' ? copy.serverUnavailable
+        : kind === 'AI_PROVIDER' ? copy.providerError
         : copy.error
       )
     } finally {
-      setLoading(false)
-      inputRef.current?.focus()
+      if (requestControllerRef.current === controller) {
+        requestControllerRef.current = null
+        setLoading(false)
+        inputRef.current?.focus()
+      }
     }
-  }, [activePlant, copy, loading, messages, question])
+  }, [activePlant, copy, messages, question])
 
   const askRef = useRef(ask)
   useEffect(() => { askRef.current = ask }, [ask])

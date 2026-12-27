@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Search, Heart, Droplets, Sun, SlidersHorizontal, ArrowUpAZ, Leaf } from 'lucide-react'
 import { LOCAL_FALLBACK_PLANTS, localizedPlantText } from '../data/plants'
 import { useApp } from '../context/useApp'
-import { collection, onSnapshot } from 'firebase/firestore'
-import { db } from '../services/firebase'
+import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { auth, db } from '../services/firebase'
 
 // Firestore өсүмдүгүн жергиликтүү форматка айландырат
 function categoryText(value) {
@@ -44,6 +44,7 @@ function normalizeFirestorePlant(doc) {
   }
   const categoryKey = classifyPlantCategory(d)
   return {
+    ...d,
     id: d.id,
     scientificName: d.scientificName || '',
     name,
@@ -53,7 +54,7 @@ function normalizeFirestorePlant(doc) {
     water: typeof d.water === 'object' ? d.water : { ky: d.water || '', ru: d.water || '', en: d.water || '' },
     temperature: d.temperature || '',
     humidity: d.humidity || '',
-    image: d.image || d.imageUrl || d.photoUrl || d.photo || d.url || '/plants/aloe.jpg',
+    image: d.image || d.imageUrl || d.photoUrl || d.photo || d.url || (['aloe','cactus','calathea','dahlia','echeveria','ficus-lyrata','impatiens','kalanchoe','peperomia','rose','sunflower','tulip'].includes(String(d.id||'').toLowerCase()) ? `/plants/${String(d.id).toLowerCase()}.jpg` : '/plants/aloe.jpg'),
     description: typeof d.description === 'object' ? d.description : { ky: d.description || '', ru: d.description || '', en: d.description || '' },
     soil: d.soil || { ky: '', ru: '', en: '' },
     leaves: d.leaves || { ky: '', ru: '', en: '' },
@@ -158,12 +159,27 @@ export default function PlantCatalog() {
     return [...result].sort((a,b) => localizedPlantText(a.name,language).localeCompare(localizedPlantText(b.name,language), language) * (sortAsc ? 1 : -1))
   }, [query, category, favoritesOnly, sortAsc, language, favorites, plants])
 
-  const addToGarden = (plant) => {
+  const addToGarden = async (plant) => {
     const key = 'green-world-garden'
     let items
     try { items = JSON.parse(localStorage.getItem(key) || '[]') } catch { items = [] }
-    const item = { id:crypto.randomUUID(), name:localizedPlantText(plant.name,language), category:localizedPlantText(plant.category,language), date:new Date().toISOString().slice(0,10), wateringFrequency:7, lastWatered:new Date().toISOString().slice(0,10), initialHeight:0, growthStage:'Көчөт', history:[], growth:[{id:crypto.randomUUID(),type:'growth',title:'Баштапкы өсүш',date:new Date().toISOString(),height:0,leaves:0,stage:'Көчөт'}], note:'', image:plant.image, icon:plant.image, wateredAt:new Date().toISOString(), createdAt:new Date().toISOString() }
-    localStorage.setItem(key, JSON.stringify([...items,item]))
+    if (items.some((item) => (item.plantId || item.id) === plant.id)) { navigate('/my-garden'); return }
+    const now = new Date().toISOString()
+    const date = now.slice(0,10)
+    const user = auth?.currentUser
+    const item = { id:`local-${plant.id}`, plantId:plant.id, localOnly:true, name:localizedPlantText(plant.name,language), names:{ky:localizedPlantText(plant.name,'ky'),ru:localizedPlantText(plant.name,'ru'),en:localizedPlantText(plant.name,'en')}, scientificName:plant.scientificName||'', category:localizedPlantText(plant.category,language), date, wateringFrequency:7, lastWatered:date, initialHeight:0, growthStage:language==='ru'?'Росток':language==='en'?'Seedling':'Көчөт', history:[], growth:[{id:crypto.randomUUID(),type:'growth',title:language==='ru'?'Начальная запись':language==='en'?'Initial growth':'Баштапкы өсүш',date:now,height:0,leaves:0,stage:'Seedling'}], note:'', image:plant.image, icon:plant.image, wateredAt:now, createdAt:now }
+    localStorage.setItem(key, JSON.stringify([item,...items]))
+    if (user && db) {
+      try {
+        const gardenQuery = query(collection(db,'gardens'),where('uid','==',user.uid))
+        const snapshot = await getDocs(gardenQuery)
+        const existing = snapshot.docs.find((entry) => entry.data().plantId === plant.id || entry.data().catalogPlantId === plant.id || entry.data().id === plant.id)
+        const gardenId = existing?.id || `${user.uid}_${encodeURIComponent(plant.id)}`
+        if (!existing) await setDoc(doc(db,'gardens',gardenId),{...item,localOnly:false,uid:user.uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp()})
+        const latest = JSON.parse(localStorage.getItem(key)||'[]')
+        localStorage.setItem(key,JSON.stringify(latest.map((entry)=>entry.plantId===plant.id?{...entry,id:gardenId,localOnly:false}:entry)))
+      } catch { /* retain the local copy when the network is unavailable */ }
+    }
     navigate('/my-garden')
   }
 

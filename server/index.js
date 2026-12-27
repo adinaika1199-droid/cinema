@@ -8,7 +8,7 @@ if (process.env.OPENAI_API_KEY !== undefined) process.env.OPENAI_API_KEY = proce
 if (process.env.GEMINI_MODEL !== undefined) process.env.GEMINI_MODEL = process.env.GEMINI_MODEL.trim()
 if (process.env.OPENAI_MODEL !== undefined) process.env.OPENAI_MODEL = process.env.OPENAI_MODEL.trim()
 
-const PORT = Number(process.env.API_PORT || 8787)
+const PORT = Number(process.env.PORT || process.env.API_PORT || 8787)
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const MAX_BODY_BYTES = 14 * 1024 * 1024
 const AI_REQUEST_TIMEOUT_MS = 75_000
