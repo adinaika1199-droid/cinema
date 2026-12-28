@@ -531,6 +531,7 @@ async function handleIdentify(body, signal) {
   const image = imageInfo(body.image)
   if (!image) throw Object.assign(new Error('PNG, JPG, JPEG же WEBP форматындагы 10 MB чейинки жарактуу сүрөт тандаңыз.'), { status: 400 })
   const language = ['ky', 'ru', 'en'].includes(body.language) ? body.language : 'ky'
+  const languageName = { ky: 'Kyrgyz', ru: 'Russian', en: 'English' }[language]
 
   log('info', `handleIdentify — language: ${language}, image: ${Math.round(image.dataUrl.length / 1024)} KB`)
 
@@ -554,7 +555,7 @@ async function handleIdentify(body, signal) {
   }
 
   // ── Step 2: OpenAI for full structured report ─────────────────────────────
-  const prompt = `You are a careful, evidence-based virtual gardener. Analyze the supplied plant photo. Identify conservatively: do not guess a species. If no plant is visible or identification confidence is below 0.65, set recognized=false and confidence=0. When recognized, return the common name and every localized field separately in Kyrgyz (ky), Russian (ru), and English (en); do not mix languages. Write the full report primarily for the user's selected language (${language}), but all three translations must be complete. Use the standard Latin binomial for scientificName.${plantNetContext}
+  const prompt = `You are a careful, evidence-based virtual gardener. Analyze the supplied plant photo. Identify conservatively: do not guess a species. If no plant is visible or identification confidence is below 0.65, set recognized=false and confidence=0. The user's selected interface and answer language is ${languageName} (locale ${language}). This is the required language of the complete user-facing report: ensure every value in the ${language} fields is fully and naturally written in ${languageName}, with no English/Russian/Kyrgyz language mixing. Do not leave ${language} fields in English or copy text from another locale. When recognized, return the common name and every localized field separately in Kyrgyz (ky), Russian (ru), and English (en), with all three translations complete. Use the standard Latin binomial for scientificName.${plantNetContext}
 
 Separate visible evidence from species-level general knowledge. condition fields must describe only what is actually visible. Never diagnose a disease or pest from an image alone; say signs are not visible or cannot be confirmed if uncertain. For habitat, maturity time, lifespan, soil condition, moisture, fertilizer need, root health, pot size, and watering urgency, do not pretend these are knowable from one photo. State clearly in all three languages when unknown or not assessable from the image. For care advice, make species-appropriate conditional recommendations and explain the reason in the same field. Do not prescribe watering solely by a fixed calendar: recommend checking soil moisture and account for season, pot, and environment. The personal plan must be conservative, actionable, and tailored to visible signs; avoid recommending fertilizer to a stressed plant unless justified. Include a recovery plan only when symptoms are visible; otherwise explain that no clear recovery intervention is indicated. Ask concise follow-up questions in followUpQuestions when key context (soil moisture, light, pot drainage, recent care, season) is needed to make a safe recommendation. Keep confidence between 0 and 1. If not recognized, set every localized value to empty strings and all arrays to empty.`
 
@@ -575,6 +576,7 @@ Separate visible evidence from species-level general knowledge. condition fields
     role: 'user',
     content: [{ type: 'input_text', text: prompt }, { type: 'input_image', image_url: image.dataUrl, detail: 'high' }],
   }], { type: 'json_schema', name: 'plant_identification', strict: true, schema: plantSchema }, signal)
+  const geminiSystemInstruction = `You are a careful, evidence-based virtual gardener returning the requested plant report JSON. The user's selected language is ${languageName} (${language}). In every localized field, the ${language} value must be entirely and naturally in ${languageName}; do not put English, Russian, or Kyrgyz text in that value unless it is a proper name or scientific name. Return all three locales as requested. Never omit or shorten care guidance, symptoms, characteristics, recommendations, or follow-up questions.`
 
   if (preferredProvider === 'openai' && hasOpenAI) {
     try {
@@ -583,12 +585,12 @@ Separate visible evidence from species-level general knowledge. condition fields
     } catch (openAIError) {
       if (!hasGemini || openAIError.code === 'AI_RATE_LIMIT') throw openAIError
       log('warn', `OpenAI failed, falling back to Gemini: ${openAIError.message}`)
-      raw = await callGemini(`${prompt}\n\nReturn JSON matching this exact structure: ${JSON.stringify(plantSchema)}`, image.dataUrl, undefined, signal)
+      raw = await callGemini(`${prompt}\n\nReturn JSON matching this exact structure: ${JSON.stringify(plantSchema)}`, image.dataUrl, geminiSystemInstruction, signal)
       source = plantNetHint ? 'plantnet+gemini' : 'gemini'
     }
   } else if (hasGemini) {
     try {
-      raw = await callGemini(`${prompt}\n\nReturn JSON matching this exact structure: ${JSON.stringify(plantSchema)}`, image.dataUrl, undefined, signal)
+      raw = await callGemini(`${prompt}\n\nReturn JSON matching this exact structure: ${JSON.stringify(plantSchema)}`, image.dataUrl, geminiSystemInstruction, signal)
       source = plantNetHint ? 'plantnet+gemini' : 'gemini'
     } catch (geminiError) {
       if (!hasOpenAI || geminiError.code === 'AI_RATE_LIMIT') throw geminiError
@@ -624,6 +626,29 @@ Separate visible evidence from species-level general knowledge. condition fields
   result.confidence = Math.max(0, Math.min(1, Number(result.confidence) || 0))
   if (result.confidence < 0.65 || !result.names?.ky || !result.names?.ru || !result.names?.en) {
     result.recognized = false
+  }
+  if (result.recognized) {
+    const localizedFields = []
+    const collectLocalizedFields = (value) => {
+      if (Array.isArray(value)) {
+        value.forEach(collectLocalizedFields)
+        return
+      }
+      if (!value || typeof value !== 'object') return
+      if (['ky', 'ru', 'en'].some((key) => Object.hasOwn(value, key))) {
+        const source = [value[language], value.en, value.ru, value.ky].find((text) => typeof text === 'string' && text.trim())
+        if (source) localizedFields.push({ field: value, source })
+        return
+      }
+      Object.values(value).forEach(collectLocalizedFields)
+    }
+    collectLocalizedFields(result)
+
+    for (let offset = 0; offset < localizedFields.length; offset += 100) {
+      const batch = localizedFields.slice(offset, offset + 100)
+      const translated = await handleTranslate({ language, texts: batch.map(({ source }) => source) }, signal)
+      batch.forEach(({ field }, index) => { field[language] = translated.translations[index] })
+    }
   }
   // If AI returned confidence=0 it means no plant was visible at all (person, object, etc.)
   if (!result.recognized && result.confidence === 0) {

@@ -20,7 +20,7 @@ const QUESTION_ENDPOINT  = '/api/plant/ask'
 // ─── Helpers ───────────────────────────────────────────────���──────────────────
 function loc(field, lang) {
   if (!field || typeof field !== 'object') return ''
-  return field[lang] || field.en || ''
+  return field[lang] || ''
 }
 
 function loadSaved() {
@@ -484,7 +484,11 @@ export default function Scan() {
       if (err.status === 400) { setError('badFormat'); setErrorDetail(''); return }
       const kind = getAiErrorKind(err)
       setError(kind === 'AI_AUTH' ? 'invalidKey' : kind === 'AI_RATE_LIMIT' ? 'rateLimited' : kind === 'AI_NOT_CONFIGURED' ? 'notConfigured' : kind === 'AI_PROVIDER' ? 'aiUnavailable' : 'errorGeneric')
-      setErrorDetail(!navigator.onLine ? text.offline : kind === 'API_UNAVAILABLE' || kind === 'API_TIMEOUT' ? err.message : '')
+      setErrorDetail(!navigator.onLine
+        ? text.offline
+        : kind === 'API_TIMEOUT'
+          ? ({ ky: 'AI сервер өз убагында жооп берген жок. Бир аздан кийин кайра аракет кылыңыз.', ru: 'ИИ-сервер не ответил вовремя. Попробуйте ещё раз через несколько секунд.', en: 'The AI server took too long to respond. Please try again in a few seconds.' })[lang]
+          : kind === 'API_UNAVAILABLE' ? text.errorGeneric : '')
     } finally {
       if (requestId === identifyRequestRef.current) setAnalyzing(false)
     }
