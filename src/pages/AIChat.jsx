@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, Bot, Leaf, MessageCircle, Plus, Send, Sparkles, Trash2, Languages } from 'lucide-react'
@@ -18,7 +18,8 @@ const COPY = {
     timeout: 'AI-сервер не ответил вовремя. Запрос остановлен; попробуйте ещё раз.',
     configured: 'AI сейчас недоступен: серверный API-ключ не настроен.',
     suggestions: ['Почему желтеют листья?', 'Как понять, что пора поливать?', 'Какое освещение подойдёт монстере?'],
-    langSwitchNotice: 'Язык изменён. Новые ответы придут на русском. Начните новый диалог, чтобы перевести всё.',
+    langSwitchNotice: 'Язык изменён. История переписки переводится на русский.',
+    translating: 'Перевод сообщения…', translationFailed: 'Не удалось перевести сообщение. Попробуйте сменить язык ещё раз.',
     newDialogHint: 'Новый диалог',
   },
   ky: {
@@ -31,7 +32,8 @@ const COPY = {
     timeout: 'AI сервер өз убагында жооп берген жок. Суроо токтотулду; кайра аракет кылыңыз.',
     configured: 'AI азыр жеткиликсиз: сервердин API ачкычы жөндөлгөн эмес.',
     suggestions: ['Жалбырактар эмнеге саргаят?', 'Качан сугаруу керек экенин кантип билем?', 'Монстерага кандай жарык керек?'],
-    langSwitchNotice: 'Тил өзгөртүлдү. Жаңы жооптор кыргызча келет. Баарын которуу үчүн жаңы маек баштаңыз.',
+    langSwitchNotice: 'Тил өзгөртүлдү. Маектин тарыхы кыргызчага которулууда.',
+    translating: 'Билдирүү которулууда…', translationFailed: 'Билдирүүнү которуу мүмкүн болгон жок. Тилди кайра өзгөртүп көрүңүз.',
     newDialogHint: 'Жаңы маек',
   },
   en: {
@@ -44,7 +46,8 @@ const COPY = {
     timeout: 'The AI server did not respond in time. The request was stopped; please try again.',
     configured: 'AI is unavailable because a server API key is not configured.',
     suggestions: ['Why are my leaves turning yellow?', 'How do I know when to water?', 'What light does a monstera need?'],
-    langSwitchNotice: 'Language changed. New replies will be in English. Start a new conversation to translate everything.',
+    langSwitchNotice: 'Language changed. Conversation history is being translated into English.',
+    translating: 'Translating message…', translationFailed: 'Could not translate this message. Try switching languages again.',
     newDialogHint: 'New conversation',
   },
 }
@@ -120,8 +123,18 @@ function loadHistory() {
     const data = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')
     return Array.isArray(data)
       ? data.filter((item) => ['user', 'assistant'].includes(item.role) && typeof item.text === 'string')
+        .map((item, index) => ({
+          ...item,
+          id: item.id || `legacy-${index}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          translations: item.translations && typeof item.translations === 'object' ? item.translations : {},
+          legacy: item.translationVersion !== 1,
+        }))
       : []
   } catch { return [] }
+}
+
+function createMessage(role, text, lang) {
+  return { id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`, role, text, lang, translations: {}, legacy: false, translationVersion: 1 }
 }
 
 function loadPlantContext() {
@@ -143,13 +156,28 @@ export default function AIChat() {
   // Track whether the language changed AFTER some messages were sent
   const [langChanged, setLangChanged] = useState(false)
   const prevLangRef = useRef(lang)
+  const [translationFailures, setTranslationFailures] = useState({})
 
   const endRef = useRef(null)
   const inputRef = useRef(null)
   const handledHandoffRef = useRef('')
   const langRef = useRef(lang)
   const requestControllerRef = useRef(null)
-  useEffect(() => { langRef.current = lang }, [lang])
+  const requestLanguageRef = useRef(null)
+  const translationInFlightRef = useRef(new Set())
+  const translationControllersRef = useRef(new Set())
+
+  useLayoutEffect(() => { langRef.current = lang }, [lang])
+
+  useEffect(() => {
+    const controller = requestControllerRef.current
+    if (controller && requestLanguageRef.current !== lang) {
+      controller.abort()
+      requestControllerRef.current = null
+      requestLanguageRef.current = null
+      setLoading(false)
+    }
+  }, [lang])
 
   // Detect language switch while conversation is active
   useEffect(() => {
@@ -162,6 +190,52 @@ export default function AIChat() {
   useEffect(() => {
     try { localStorage.setItem(HISTORY_KEY, JSON.stringify(messages.slice(-100))) } catch { /* ignore */ }
   }, [messages])
+
+  useEffect(() => {
+    const pending = messages.filter((message) => {
+      const needsTranslation = message.legacy || message.lang !== lang
+      const key = `${lang}:${message.id}`
+      return needsTranslation && typeof message.translations?.[lang] !== 'string' && !translationInFlightRef.current.has(key)
+    })
+    if (!pending.length) return
+
+    const controller = new AbortController()
+    const keys = pending.map((message) => `${lang}:${message.id}`)
+    keys.forEach((key) => translationInFlightRef.current.add(key))
+    translationControllersRef.current.add(controller)
+    requestAiJson('/api/plant/translate', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
+      body: JSON.stringify({ language: lang, texts: pending.map((message) => message.text) }),
+    }).then((data) => {
+      if (!Array.isArray(data.translations) || data.translations.length !== pending.length) throw new Error('Invalid translation response')
+      const translated = new Map(pending.map((message, index) => [message.id, data.translations[index]]))
+      setMessages((current) => current.map((message) => {
+        const text = translated.get(message.id)
+        if (typeof text !== 'string' || !text.trim()) return message
+        return { ...message, translations: { ...message.translations, [lang]: text.trim() } }
+      }))
+      setTranslationFailures((current) => {
+        const next = { ...current }
+        pending.forEach((message) => { delete next[`${lang}:${message.id}`] })
+        return next
+      })
+    }).catch(() => {
+      if (controller.signal.aborted) return
+      setTranslationFailures((current) => {
+        const next = { ...current }
+        pending.forEach((message) => { next[`${lang}:${message.id}`] = true })
+        return next
+      })
+    }).finally(() => {
+      keys.forEach((key) => translationInFlightRef.current.delete(key))
+      translationControllersRef.current.delete(controller)
+    })
+  }, [lang, messages])
+
+  useEffect(() => () => {
+    translationControllersRef.current.forEach((controller) => controller.abort())
+    translationControllersRef.current.clear()
+  }, [])
   useEffect(() => {
     try {
       if (activePlant) localStorage.setItem(PLANT_CONTEXT_KEY, JSON.stringify(activePlant))
@@ -185,6 +259,7 @@ export default function AIChat() {
     setError('')
     setQuestion('')
     setLangChanged(false)
+    setTranslationFailures({})
     inputRef.current?.focus()
   }
 
@@ -198,7 +273,7 @@ export default function AIChat() {
     const prompt = (suggestedQuestion || question).trim()
     if (!prompt || requestControllerRef.current) return
     const currentLang = langRef.current
-    const nextMessages = [...messages, { role: 'user', text: prompt, lang: currentLang }]
+    const nextMessages = [...messages, createMessage('user', prompt, currentLang)]
     setMessages(nextMessages)
     setQuestion('')
     setError('')
@@ -206,6 +281,7 @@ export default function AIChat() {
     setLoading(true)
     const controller = new AbortController()
     requestControllerRef.current = controller
+    requestLanguageRef.current = currentLang
     try {
       const data = await requestAiJson('/api/plant/ask', {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -214,7 +290,11 @@ export default function AIChat() {
           question: prompt,
           language: currentLang,
           plant: plantOverride || activePlant || undefined,
-          history: nextMessages.slice(-20),
+          history: nextMessages.slice(-20).flatMap((message) => {
+            const text = message.translations?.[currentLang]
+              || (!message.legacy && message.lang === currentLang ? message.text : '')
+            return text ? [{ role: message.role, text, lang: currentLang }] : []
+          }),
         }),
       })
       if (typeof data.answer !== 'string' || !data.answer.trim()) {
@@ -222,10 +302,10 @@ export default function AIChat() {
         responseError.code = 'AI_PROVIDER'
         throw responseError
       }
-      if (requestControllerRef.current !== controller) return
-      setMessages((current) => [...current, { role: 'assistant', text: data.answer.trim(), lang: currentLang }])
+      if (requestControllerRef.current !== controller || langRef.current !== currentLang) return
+      setMessages((current) => [...current, createMessage('assistant', data.answer.trim(), currentLang)])
     } catch (caught) {
-      if (controller.signal.aborted || requestControllerRef.current !== controller) return
+      if (controller.signal.aborted || requestControllerRef.current !== controller || langRef.current !== currentLang) return
       const kind = getAiErrorKind(caught)
       setError(
         kind === 'AI_NOT_CONFIGURED' ? copy.configured
@@ -239,6 +319,7 @@ export default function AIChat() {
     } finally {
       if (requestControllerRef.current === controller) {
         requestControllerRef.current = null
+        requestLanguageRef.current = null
         setLoading(false)
         inputRef.current?.focus()
       }
@@ -294,9 +375,14 @@ export default function AIChat() {
                 <article className={`gw-chat-message ${message.role}`} key={`${index}-${message.role}`}>
                   {message.role === 'assistant' && <div className="gw-chat-mini-avatar"><Leaf size={17} /></div>}
                   <div className="gw-chat-bubble">
-                    {message.role === 'assistant'
-                      ? renderMarkdown(message.text)
-                      : message.text}
+                    {(() => {
+                      const needsTranslation = message.legacy || message.lang !== lang
+                      const translatedText = message.translations?.[lang]
+                      const text = needsTranslation && !translatedText
+                        ? (translationFailures[`${lang}:${message.id}`] ? copy.translationFailed : copy.translating)
+                        : (translatedText || message.text)
+                      return message.role === 'assistant' ? renderMarkdown(text) : text
+                    })()}
                   </div>
                 </article>
               ))}
