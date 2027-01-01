@@ -1,37 +1,22 @@
-import { useState } from 'react'
-import { Bot, Settings, Send, X, Eye, EyeOff } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bot, Settings, Send, X } from 'lucide-react'
 import { requestAiJson } from '../services/aiApi'
-
-const SETTINGS_KEY = 'green-world-ai-settings'
-
-function loadSettings() {
-  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') } catch { return {} }
-}
 
 export default function AiCareAssistant({ plants = [] }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settings, setSettings] = useState(loadSettings)
-  const [draft, setDraft] = useState(loadSettings)
-  const [showOpenAI, setShowOpenAI] = useState(false)
-  const [showGemini, setShowGemini] = useState(false)
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const saveSettings = (event) => {
-    event.preventDefault()
-    const safe = {
-      provider: draft.provider === 'gemini' ? 'gemini' : 'openai',
-      openaiKey: String(draft.openaiKey || '').trim(),
-      geminiKey: String(draft.geminiKey || '').trim(),
+  useEffect(() => {
+    // Clean up legacy browser-stored AI API keys on mount
+    const cleanUpApiKeys = () => {
+      try { localStorage.removeItem('green-world-ai-settings') } catch { /* ignore */ }
     }
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(safe))
-    setSettings(safe)
-    setDraft(safe)
-    setSettingsOpen(false)
-    setError('')
-  }
+
+    cleanUpApiKeys()
+  }, [])
 
   const ask = async (event) => {
     event.preventDefault()
@@ -54,7 +39,7 @@ export default function AiCareAssistant({ plants = [] }) {
         body: JSON.stringify({
           question: prompt,
           language: 'ky',
-          plant: { scientificName: 'Green World plant care', names: { ky: 'Өсүмдүк кам көрүү', ru: 'Уход за растением', en: 'Plant care' } },
+          plant: { scientificName: 'Green World plant care', names: { ky: 'Өсімдүк кам көрүү', ru: 'Уход за растением', en: 'Plant care' } },
           history: [...messages, { role: 'user', text: prompt }].slice(-8),
           context,
         }),
@@ -75,7 +60,7 @@ export default function AiCareAssistant({ plants = [] }) {
 
   return <section className="ai-assistant-card">
     <div className="ai-assistant-heading"><div><span className="kicker">Жеке агроном-кеңешчи</span><h2><Bot size={20}/> AI Агроном</h2></div>
-      <button type="button" className="ai-settings-button" onClick={() => { setDraft(settings); setSettingsOpen(true) }}><Settings size={16}/> Жөндөөлөр</button>
+      <button type="button" className="ai-settings-button" onClick={() => setSettingsOpen(true)}><Settings size={16}/> Жөндөөлөр</button>
     </div>
     {error && <div className="ai-assistant-error" role="alert">{error}</div>}
     <div className="ai-chat-list" aria-live="polite">
@@ -86,13 +71,11 @@ export default function AiCareAssistant({ plants = [] }) {
     <form className="ai-chat-form" onSubmit={ask}><input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Сураныч, өсүмдүктүн кам көрүү сунушун жазыңыз…" /><button type="submit" disabled={loading} aria-label="Жөнөтүү"><Send size={18}/></button></form>
 
     {settingsOpen && <div className="ai-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false) }}>
-      <form className="ai-modal" onSubmit={(event) => { event.preventDefault(); saveSettings(event) }}>
+      <form className="ai-modal" onSubmit={() => setSettingsOpen(false)}>
         <header><div><span className="kicker">AI провайдери</span><h2>Жөндөөлөр</h2></div><button type="button" onClick={() => setSettingsOpen(false)} aria-label="Жабуу"><X size={18}/></button></header>
-        <label className="ai-field">Провайдер<select value={draft.provider || 'gemini'} onChange={(event) => setDraft((current) => ({ ...current, provider: event.target.value }))}><option value="gemini">Google Gemini — gemini-2.5-flash</option><option value="openai">OpenAI — gpt-4o-mini</option></select></label>
-        <label className="ai-field">OpenAI API ачкычы<div className="ai-secret"><input type={showOpenAI ? 'text' : 'password'} value={draft.openaiKey || ''} onChange={(event) => setDraft((current) => ({ ...current, openaiKey: event.target.value }))} placeholder="sk-…" /><button type="button" onClick={() => setShowOpenAI((visible) => !visible)}>{showOpenAI ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div></label>
-        <label className="ai-field">Google Gemini API ачкычы<div className="ai-secret"><input type={showGemini ? 'text' : 'password'} value={draft.geminiKey || ''} onChange={(event) => setDraft((current) => ({ ...current, geminiKey: event.target.value }))} placeholder="AIza…" /><button type="button" onClick={() => setShowGemini((visible) => !visible)}>{showGemini ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div></label>
-        <p className="ai-key-warning">Aчкычыңыз бул браузердин localStorage'инде сакталат. Чектелген уруксаты бар ачкычты колдонуңуз жана аны башкаларга бербеңиз.</p>
-        <footer><button type="button" className="ai-cancel" onClick={() => setSettingsOpen(false)}>Жокко чыгаруу</button><button type="submit" className="ai-save">Жөндөөлөрдү сактоо</button></footer>
+        <label className="ai-field">AI провайдери<input value="Google Gemini (серверде жөндөлгөн)" readOnly /></label>
+        <p className="ai-key-warning">API ачкычы серверде коопсуз сакталат. Браузерге ачкыч киргизилбейт.</p>
+        <footer><button type="button" className="ai-cancel" onClick={() => setSettingsOpen(false)}>Жокко чыгаруу</button><button type="submit" className="ai-save">Жабуу</button></footer>
       </form>
     </div>}
   </section>

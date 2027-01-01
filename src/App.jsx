@@ -38,7 +38,7 @@ function AppRoutes() {
   const location = useLocation()
   const { pathname } = location
   const isAdminRoute = pathname.startsWith('/admin')
-  const isPublicRoute = pathname === '/profile' || isAdminRoute
+  const isPublicRoute = pathname === '/profile' || pathname === '/community' || isAdminRoute
   const [authUser, setAuthUser] = useState(() => auth?.currentUser || null)
   const [authReady, setAuthReady] = useState(!auth)
 

@@ -407,6 +407,177 @@ body {
   width: 100%;
 }
 
+/* ── Community create-post modal ── */
+.community-modal-backdrop {
+  position: fixed;
+  z-index: 30000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(12, 35, 25, 0.62);
+  backdrop-filter: blur(7px);
+}
+
+.community-modal,
+.community-compose-modal {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #dde7dc;
+  background: #fff;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.25);
+}
+
+.community-compose-modal {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 14px;
+  padding: 18px;
+}
+
+.community-compose-modal > header,
+.community-compose-modal > .compose-preview-wrap,
+.community-compose-modal > label:nth-of-type(1),
+.community-compose-modal > footer {
+  grid-column: 1 / -1;
+}
+
+.community-compose-modal > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #edf1ec;
+}
+
+.community-compose-modal > header h2 {
+  margin: 4px 0 0;
+}
+
+.community-compose-modal > header button {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #edf4e9;
+  color: #31583c;
+  cursor: pointer;
+}
+
+.community-compose-modal > label {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  color: #52665a;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.community-compose-modal > label:nth-of-type(2) {
+  grid-column: 1;
+}
+
+.community-compose-modal > label:nth-of-type(3) {
+  grid-column: 2;
+}
+
+.community-compose-modal input,
+.community-compose-modal select,
+.community-compose-modal textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dce6d8;
+  border-radius: 9px;
+  background: #fff;
+  color: #173d2c;
+  outline: none;
+}
+
+.community-compose-modal input,
+.community-compose-modal select {
+  height: 44px;
+  padding: 9px 10px;
+}
+
+.community-compose-modal textarea {
+  min-height: 44px;
+  max-height: 90px;
+  resize: vertical;
+  padding: 9px 10px;
+}
+
+.community-compose-modal input:focus,
+.community-compose-modal select:focus,
+.community-compose-modal textarea:focus {
+  border-color: #557f5b;
+  box-shadow: 0 0 0 3px rgba(85, 127, 91, 0.11);
+}
+
+.community-compose-modal > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #edf1ec;
+}
+
+.community-cancel {
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid #dce6d8;
+  border-radius: 12px;
+  background: #fff;
+  color: #52665a;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .community-modal-backdrop {
+    align-items: end;
+    padding: 10px;
+  }
+
+  .community-modal,
+  .community-compose-modal {
+    width: 100%;
+    max-height: calc(100dvh - 20px);
+  }
+
+  .community-compose-modal {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+
+  .community-compose-modal > header,
+  .community-compose-modal > .compose-preview-wrap,
+  .community-compose-modal > label,
+  .community-compose-modal > footer {
+    grid-column: 1;
+  }
+
+  .community-compose-modal textarea {
+    min-height: 76px;
+  }
+
+  .community-compose-modal > footer {
+    flex-wrap: wrap;
+  }
+
+  .community-compose-modal > footer button {
+    flex: 1 1 140px;
+  }
+}
+
 .compose-upload-zone {
   display: flex;
   flex-direction: column;
@@ -2028,9 +2199,11 @@ body {
   box-shadow: 0 10px 30px rgba(23, 61, 44, 0.08);
 }
 .community-post-head {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 12px 14px;
 }
 .community-avatar {
@@ -2160,6 +2333,41 @@ body {
 }
 .community-post-actions button.liked {
   color: #b84f58;
+}
+
+.community-post-delete {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  margin-left: 2px;
+  border: 1px solid #ead9d9;
+  border-radius: 50%;
+  background: #fff;
+  color: #b84f58;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.community-post-delete:hover {
+  border-color: #dcaeb2;
+  background: #fff2f2;
+  color: #9f3944;
+}
+[data-theme="dark"] .community-post-delete {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: var(--bg-surface);
+  color: #ef7b83;
+}
+[data-theme="dark"] .community-post-delete:hover {
+  border-color: rgba(239, 123, 131, 0.45);
+  background: rgba(239, 123, 131, 0.12);
 }
 .community-post-copy {
   padding: 0 14px 12px;

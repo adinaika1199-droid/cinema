@@ -24,7 +24,7 @@ services:
       - key: AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL
-        value: gemini-3.5-flash-lite
+        value: gemini-3.8-flash
       # Set these in Render Dashboard (not here — never commit secrets):
       # GEMINI_API_KEY
       # OPENAI_API_KEY      (optional fallback)

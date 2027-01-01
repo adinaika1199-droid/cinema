@@ -23,6 +23,30 @@ function loadPosts() {
     : post)
 }
 
+function normalizeLanguage(language) {
+  return ['ky', 'ru', 'en'].includes(language) ? language : 'ky'
+}
+
+function normalizeSourceLanguage(language) {
+  return ['ky', 'ru', 'en'].includes(language) ? language : null
+}
+
+function normalizeCategory(category, language) {
+  const value = String(category || '').trim()
+  const kyrgyz = ['Суроо/Кеңеш', 'Ийгилик/Түшүм', 'Бөлмө гүлдөрү']
+  const russian = ['Вопрос/Совет', 'Успех/Урожай', 'Комнатные растения']
+  const english = ['Question/Tip', 'Success/Harvest', 'Indoor plants']
+
+  let index = kyrgyz.indexOf(value)
+  if (index < 0) index = russian.indexOf(value)
+  if (index < 0) index = english.indexOf(value)
+  if (index < 0) return value
+
+  if (language === 'ru') return russian[index]
+  if (language === 'en') return english[index]
+  return kyrgyz[index]
+}
+
 export default function Community() {
   const { t, i18n } = useTranslation()
   const fileInputRef = useRef(null)
@@ -30,13 +54,17 @@ export default function Community() {
   const postsRef = useRef(posts)
   const commentDraftRef = useRef({})
   const [composerOpen, setComposerOpen] = useState(false)
-  const [draft, setDraft] = useState({ species: '', category: 'Суроо/Кеңеш', caption: '', image: null })
+  const [draft, setDraft] = useState(() => ({ species: '', category: t('community.questionTip'), caption: '', image: null }))
   const [commentDraft, setCommentDraft] = useState({})
+  const [communityTranslations, setCommunityTranslations] = useState({})
   const [aiAnswers, setAiAnswers] = useState({})
   const [aiLoading, setAiLoading] = useState({})
   const [openComments, setOpenComments] = useState({})
   const [openAnswers, setOpenAnswers] = useState({})
   const [currentUser, setCurrentUser] = useState(() => auth?.currentUser || null)
+  const communityTranslationsRef = useRef({})
+  const communityTranslationInFlightRef = useRef(new Set())
+  const communityTranslationAttemptsRef = useRef(new Map())
 
   useEffect(() => {
     const unsubscribe = onPersistentChange(POSTS_KEY, (next) => {
@@ -46,6 +74,71 @@ export default function Community() {
     })
     return () => { unsubscribe() }
   }, [])
+
+  useEffect(() => {
+    const language = normalizeLanguage(i18n.resolvedLanguage || i18n.language)
+    const entries = []
+
+    posts.forEach((post) => {
+      if (!String(post.id).startsWith('sample-')) {
+        if (String(post.species || '').trim()) entries.push({ postId: post.id, field: 'species', sourceLanguage: normalizeSourceLanguage(post.language), text: String(post.species).trim() })
+        if (String(post.caption || '').trim()) entries.push({ postId: post.id, field: 'caption', sourceLanguage: normalizeSourceLanguage(post.language), text: String(post.caption).trim() })
+      }
+      ;(post.comments || []).forEach((comment) => {
+        if (comment.id === 's1-c1' || comment.id === 's2-c1') return
+        if (String(comment.text || '').trim()) entries.push({ postId: post.id, field: 'comment', commentId: comment.id, sourceLanguage: normalizeSourceLanguage(comment.language), text: String(comment.text).trim() })
+      })
+    })
+
+    const missing = entries.filter((entry) => {
+      const key = `${language}:${entry.postId}:${entry.field}:${entry.commentId || ''}:${entry.text}`
+      const attempts = communityTranslationAttemptsRef.current.get(key) || 0
+      return attempts < 2 && !communityTranslationsRef.current[key] && !communityTranslationInFlightRef.current.has(key)
+    })
+    if (!missing.length) return undefined
+
+    missing.forEach((entry) => {
+      const key = `${language}:${entry.postId}:${entry.field}:${entry.commentId || ''}:${entry.text}`
+      communityTranslationInFlightRef.current.add(key)
+      communityTranslationAttemptsRef.current.set(key, (communityTranslationAttemptsRef.current.get(key) || 0) + 1)
+    })
+
+    requestAiJson('/api/plant/translate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ language, texts: missing.map((entry) => entry.text) }),
+    }).then((data) => {
+      if (!Array.isArray(data.translations) || data.translations.length !== missing.length) throw new Error('Incomplete community translation')
+      setCommunityTranslations((current) => {
+        const next = { ...current, [language]: { ...(current[language] || {}) } }
+        missing.forEach((entry, index) => {
+          const translated = String(data.translations[index] || '').trim()
+          if (!translated) return
+          const key = `${language}:${entry.postId}:${entry.field}:${entry.commentId || ''}:${entry.text}`
+          communityTranslationsRef.current[key] = translated
+
+          const postData = { ...(next[language][entry.postId] || { comments: {} }) }
+          if (entry.field === 'comment') {
+            postData.comments = {
+              ...(postData.comments || {}),
+              [entry.commentId]: { sourceText: entry.text, translated },
+            }
+          } else {
+            postData[entry.field] = translated
+          }
+          next[language][entry.postId] = postData
+        })
+        return next
+      })
+    }).catch(() => {
+      // Keep original text visible; a later language or post change retries naturally.
+    }).finally(() => {
+      missing.forEach((entry) => {
+        const key = `${language}:${entry.postId}:${entry.field}:${entry.commentId || ''}:${entry.text}`
+        communityTranslationInFlightRef.current.delete(key)
+      })
+    })
+  }, [i18n.resolvedLanguage, i18n.language, posts])
 
   useEffect(() => {
     if (!auth) return undefined
@@ -60,13 +153,13 @@ export default function Community() {
 
   // "Жаңы пост кошуу" → файл тандоо ачылат
   const handleNewPost = () => {
-    setDraft({ species: '', category: 'Суроо/Кеңеш', caption: '', image: null })
+    setDraft({ species: '', category: t('community.questionTip'), caption: '', image: null })
     fileInputRef.current?.click()
   }
 
   const closeComposer = () => {
     setComposerOpen(false)
-    setDraft({ species: '', category: 'Суроо/Кеңеш', caption: '', image: null })
+    setDraft({ species: '', category: t('community.questionTip'), caption: '', image: null })
   }
 
   const handleFile = (file) => {
@@ -105,6 +198,7 @@ export default function Community() {
         || (i18n.resolvedLanguage === 'ru' ? 'Гость' : i18n.resolvedLanguage === 'en' ? 'Guest' : 'Конок'),
       text,
       ownerUid: currentUser?.uid || null,
+      language: normalizeLanguage(i18n.resolvedLanguage || i18n.language),
       createdAt: new Date().toISOString(),
     }))
   }
@@ -125,9 +219,31 @@ export default function Community() {
       liked: false,
       likes: 0,
       comments: [],
+      ownerUid: currentUser?.uid || null,
+      localOnly: !currentUser?.uid,
+      language: normalizeLanguage(i18n.resolvedLanguage || i18n.language),
     }
     savePosts([post, ...postsRef.current])
     closeComposer()
+  }
+
+  const deletePost = (post) => {
+    if (!canDeletePost(post)) return
+    const lang = i18n.resolvedLanguage || 'ky'
+    const confirmText = lang === 'ru'
+      ? 'Удалить этот пост?'
+      : lang === 'en'
+        ? 'Delete this post?'
+        : 'Бул постту өчүрүүбү?'
+    if (!window.confirm(confirmText)) return
+    savePosts(postsRef.current.filter((item) => item.id !== post.id))
+  }
+
+  const canDeletePost = (post) => {
+    // Sample feed posts are base content and are not deletable.
+    // Any custom post saved by the client is a user-created post, including
+    // posts created before owner/localOnly fields were introduced.
+    return !String(post.id).startsWith('sample-')
   }
 
   const askAI = async (post) => {
@@ -173,10 +289,16 @@ export default function Community() {
   }
 
   const getPostDisplay = (post) => {
-    const lang = i18n.resolvedLanguage || 'ky'
-    const extraComments = (post.comments || []).filter((comment) =>
-      comment.id !== 's1-c1' && comment.id !== 's2-c1'
-    )
+    const lang = normalizeLanguage(i18n.resolvedLanguage || i18n.language)
+    const translatedPost = communityTranslations[lang]?.[post.id] || null
+    const extraComments = (post.comments || [])
+      .filter((comment) => comment.id !== 's1-c1' && comment.id !== 's2-c1')
+      .map((comment) => {
+        const cached = translatedPost?.comments?.[comment.id]
+        const translated = cached?.sourceText === comment.text ? cached.translated : null
+        return { ...comment, text: translated || comment.text }
+      })
+
     if (post.id === 'sample-1') {
       return {
         ...post,
@@ -228,7 +350,15 @@ export default function Community() {
         comments: extraComments,
       }
     }
-    return post
+
+    // User-created posts
+    return {
+      ...post,
+      species: translatedPost?.species || post.species,
+      category: normalizeCategory(post.category, lang),
+      caption: translatedPost?.caption || post.caption,
+      comments: extraComments,
+    }
   }
 
   return (
@@ -265,6 +395,17 @@ export default function Community() {
                   <div className="community-avatar">{displayPost.avatar}</div>
                   <div><strong>{displayPost.author}</strong><span>#{displayPost.species}</span></div>
                   <span className="community-category">{displayPost.category}</span>
+                  {canDeletePost(post) && (
+                    <button
+                      type="button"
+                      className="community-post-delete"
+                      onClick={() => deletePost(post)}
+                      aria-label={t('common.delete')}
+                      title={t('common.delete')}
+                    >
+                      <Trash2 size={16}/>
+                    </button>
+                  )}
                 </header>
                 <div className="community-post-image-wrap">
                   <div className="community-post-image-box">
@@ -330,6 +471,11 @@ export default function Community() {
                     <strong><Sparkles size={14}/> {t('community.aiAgronomist')}</strong>
                     <p>{aiAnswers[displayPost.id]}</p>
                   </div>
+                )}
+                {canDeletePost(displayPost) && (
+                  <button type="button" className="community-post-delete" onClick={() => deletePost(displayPost)} aria-label={t('community.deletePost')}>
+                    <Trash2 size={16}/>
+                  </button>
                 )}
               </article>
             )

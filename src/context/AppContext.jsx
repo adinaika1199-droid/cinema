@@ -4,8 +4,6 @@ import { AppContext } from './app-context'
 import { loadPersistent, savePersistent } from '../utils/persistence'
 
 function getInitialTheme() {
-  const saved = loadPersistent('green-world-theme', null)
-  if (saved === 'dark' || saved === 'light') return saved
   return 'light'
 }
 
@@ -22,12 +20,14 @@ export function AppProvider({ children }) {
   }
 
   const toggleTheme = () => {
-    setThemeState((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark'
-      savePersistent('green-world-theme', next)
-      return next
-    })
+    setThemeState((prev) => prev === 'dark' ? 'light' : 'dark')
   }
+
+  useEffect(() => {
+    // The theme is intentionally session-only. Remove legacy preferences so
+    // refreshes and new page loads always start in light mode.
+    try { localStorage.removeItem('green-world-theme') } catch { /* ignore */ }
+  }, [])
 
   useEffect(() => {
     document.documentElement.lang = language
